@@ -92,3 +92,11 @@ Why: mature GTFS-RT protobuf and GTFS parsing libraries; JSON-heavy normalisatio
 
 ## 9. Order of work
 1. Backend + mock adapter + tests → 2. app: board + train page on the mock → 3. NL adapter → 4. CH adapter → 5. favorites, search, widgets, Live Activities → 6. tests and previews → README and a verified/mocked/legal list.
+
+## 10. Amendments (signature features, 2026-12-15)
+See `docs/FEATURES.md`. Changes to this plan:
+- **Model additions:** `Stop.country`; `Observation` (scheduled vs actual per trip/stop, finalized flag, coverage); `Formation` (optional); `FeatureAvailability {id, status, basis, reason}` on region and per service; `Alert.cause/cause_detail`; `Route/Trip.shape?`.
+- **API additions:** `GET /reliability?route|stop|trip&window=30|90`, `GET /connections/risk`, `GET /trips/{id}/formation?stop=` (off until verified), `features` map on regions and trips.
+- **Order of work changes:** the realtime poller and the observation store move to the **very start of the backend work**, so history accumulates while the app is built. It cannot be back-filled.
+- **Storage:** SQLite is not enough for observations; Postgres from the start (SQLite only for local dev).
+- **Risks added:** licence of stored derived history (CH/NL), coverage bias in reliability, formation sector data unverified, CloudKit needs your Apple setup, cross-border content needs native review.
