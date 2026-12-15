@@ -1,0 +1,241 @@
+openapi: 3.1.0
+info:
+  title: Spoor API
+  version: 0.1.0
+  description: |
+    The only API the Spoor app talks to. Every data response is `{ data, meta }`.
+    `meta.provenance` is `mock` for synthetic data. `meta.stale` is true when the upstream feed
+    is older than the region's limit: clients must then show "data may be out of date".
+    Optional fields are omitted when the source does not provide them; clients must never default them.
+    Errors are RFC 9457 `application/problem+json`.
+servers: [{ url: http://localhost:8080 }]
+paths:
+  /healthz:
+    get: { operationId: health, responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } }, '503': { description: database unavailable } } }
+  /v1/regions:
+    get:
+      operationId: listRegions
+      responses: { '200': { description: Enabled regions, content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: array, items: { $ref: '#/components/schemas/Region' } } } } } } } }
+  /v1/stops/search:
+    get:
+      operationId: searchStops
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: region, in: query, schema: { type: string } }
+        - { name: lat, in: query, schema: { type: number } }
+        - { name: lon, in: query, schema: { type: number } }
+      responses: { '200': { $ref: '#/components/responses/Stops' }, '400': { $ref: '#/components/responses/Problem' } }
+  /v1/stops/nearby:
+    get:
+      operationId: nearbyStops
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number } }
+        - { name: lon, in: query, required: true, schema: { type: number } }
+        - { name: r, in: query, description: radius metres (max 5000), schema: { type: number, default: 1000 } }
+        - { name: region, in: query, schema: { type: string } }
+      responses: { '200': { $ref: '#/components/responses/Stops' }, '400': { $ref: '#/components/responses/Problem' } }
+  /v1/stops/{id}/board:
+    get:
+      operationId: stopBoard
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string, enum: [departures, arrivals], default: departures } }
+        - { name: at, in: query, description: ISO-8601 instant, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { description: Board, content: { application/json: { schema: { type: object, required: [data, meta], properties: { data: { type: array, items: { $ref: '#/components/schemas/BoardEntry' } }, meta: { $ref: '#/components/schemas/Meta' } } } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/trips/{id}:
+    get:
+      operationId: getTrip
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Trip, content: { application/json: { schema: { type: object, required: [data, meta], properties: { data: { $ref: '#/components/schemas/Trip' }, meta: { $ref: '#/components/schemas/Meta' } } } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/trips/{id}/vehicle:
+    get:
+      operationId: getVehicle
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Vehicle position, content: { application/json: { schema: { type: object, required: [data, meta], properties: { data: { $ref: '#/components/schemas/Vehicle' }, meta: { $ref: '#/components/schemas/Meta' } } } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/reliability:
+    get:
+      operationId: getReliability
+      description: Exactly one of `route` or `stop`. Returns `insufficient` (with what is needed) until enough measured runs exist.
+      parameters:
+        - { name: region, in: query, required: true, schema: { type: string } }
+        - { name: route, in: query, schema: { type: string } }
+        - { name: stop, in: query, schema: { type: string } }
+        - { name: window, in: query, schema: { type: integer, enum: [30, 90], default: 30 } }
+      responses:
+        '200': { description: Reliability, content: { application/json: { schema: { type: object, required: [data, meta], properties: { data: { type: object, required: [window, result], properties: { window: { type: integer }, definition: { type: object, additionalProperties: true }, subject: { type: object, additionalProperties: true }, result: { $ref: '#/components/schemas/Reliability' } } }, meta: { $ref: '#/components/schemas/Meta' } } } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+  /v1/connections/risk:
+    get:
+      operationId: getConnectionRisk
+      parameters:
+        - { name: inTrip, in: query, required: true, schema: { type: string } }
+        - { name: outTrip, in: query, required: true, schema: { type: string } }
+        - { name: stop, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Tier 1 always; tier 2 only with sourced transfer time and enough history, content: { application/json: { schema: { type: object, required: [data, meta], properties: { data: { $ref: '#/components/schemas/ConnectionRisk' }, meta: { $ref: '#/components/schemas/Meta' } } } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+components:
+  responses:
+    Stops: { description: Stops, content: { application/json: { schema: { type: object, required: [data, meta], properties: { data: { type: array, items: { $ref: '#/components/schemas/Stop' } }, meta: { $ref: '#/components/schemas/Meta' } } } } } }
+    Problem: { description: Error, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  schemas:
+    Mode: { type: string, enum: [rail, bus, tram, metro, ferry], description: Clients must tolerate unknown values. }
+    Problem: { type: object, required: [title, status], properties: { type: { type: string }, title: { type: string }, status: { type: integer }, detail: { type: string } } }
+    Health: { type: object, required: [ok], properties: { ok: { type: boolean }, feeds: { type: array, items: { type: object, properties: { region: { type: string }, lastSuccess: { type: [string, 'null'] }, stale: { type: boolean } } } } } }
+    Attribution: { type: object, required: [text], properties: { text: { type: string }, url: { type: string } } }
+    Meta:
+      type: object
+      required: [region, provenance, attribution, stale, generatedAt]
+      properties:
+        region: { type: string }
+        provenance: { type: string, enum: [live, mock] }
+        attribution: { type: array, items: { $ref: '#/components/schemas/Attribution' } }
+        feedAsOf: { type: string, format: date-time }
+        stale: { type: boolean }
+        generatedAt: { type: string, format: date-time }
+    FeatureAvailability:
+      type: object
+      required: [id, status, basis, reason]
+      properties:
+        id: { type: string, enum: [reliability, connectionRisk, passport, standHere, delayReason, journeyComplete, crossBorder, vehiclePosition, journeys] }
+        status: { type: string, enum: [available, partial, unavailable] }
+        basis: { type: string, enum: [feed, derived, config] }
+        reason: { type: string }
+    Region:
+      type: object
+      required: [id, name, countries, modes, provenance, features, meta]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        countries: { type: array, items: { type: string } }
+        modes: { type: array, items: { $ref: '#/components/schemas/Mode' } }
+        provenance: { type: string, enum: [live, mock] }
+        features: { type: array, items: { $ref: '#/components/schemas/FeatureAvailability' } }
+        meta: { $ref: '#/components/schemas/Meta' }
+    Stop:
+      type: object
+      required: [id, name, lat, lon, timezone, country, modes]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        lat: { type: number }
+        lon: { type: number }
+        timezone: { type: string, description: IANA zone of the station; format all times in it. }
+        country: { type: string }
+        parentId: { type: string }
+        platformCode: { type: string }
+        modes: { type: array, items: { $ref: '#/components/schemas/Mode' } }
+    Route:
+      type: object
+      required: [id, mode, shortName, operatorId]
+      properties:
+        id: { type: string }
+        mode: { $ref: '#/components/schemas/Mode' }
+        shortName: { type: string }
+        longName: { type: string }
+        operatorId: { type: string }
+        color: { type: string }
+        textColor: { type: string }
+        category: { type: string }
+    StopStatus: { type: string, enum: [scheduled, cancelled, skipped, added] }
+    DelayClass: { type: string, enum: [onTime, minor, major, cancelled, unknown] }
+    StopTime:
+      type: object
+      required: [stopId, sequence, status]
+      properties:
+        stopId: { type: string }
+        sequence: { type: integer }
+        scheduledArrival: { type: string, format: date-time }
+        scheduledDeparture: { type: string, format: date-time }
+        predictedArrival: { type: string, format: date-time }
+        predictedDeparture: { type: string, format: date-time }
+        scheduledPlatform: { type: string }
+        predictedPlatform: { type: string }
+        status: { $ref: '#/components/schemas/StopStatus' }
+    Trip:
+      type: object
+      required: [id, routeId, route, headsign, serviceDate, cancelled, stopTimes, realtime]
+      properties:
+        id: { type: string }
+        routeId: { type: string }
+        route: { $ref: '#/components/schemas/Route' }
+        headsign: { type: string }
+        serviceDate: { type: string, format: date }
+        cancelled: { type: boolean }
+        realtime: { type: boolean }
+        stopTimes: { type: array, items: { $ref: '#/components/schemas/StopTime' } }
+    BoardEntry:
+      type: object
+      required: [tripId, serviceDate, route, headsign, stopId, sequence, kind, scheduled, delayClass, status, platformChanged]
+      properties:
+        tripId: { type: string }
+        serviceDate: { type: string, format: date }
+        route: { $ref: '#/components/schemas/Route' }
+        headsign: { type: string }
+        stopId: { type: string }
+        sequence: { type: integer }
+        kind: { type: string, enum: [departure, arrival] }
+        scheduled: { type: string, format: date-time }
+        predicted: { type: string, format: date-time }
+        delaySeconds: { type: integer, description: Omitted when the feed gives no realtime value. }
+        delayClass: { $ref: '#/components/schemas/DelayClass' }
+        status: { $ref: '#/components/schemas/StopStatus' }
+        scheduledPlatform: { type: string }
+        platform: { type: string }
+        platformChanged: { type: boolean }
+    Vehicle:
+      type: object
+      required: [tripId, source, updatedAt]
+      properties:
+        tripId: { type: string }
+        position: { type: object, required: [lat, lon], properties: { lat: { type: number }, lon: { type: number } } }
+        bearing: { type: number }
+        source: { type: string, enum: [reported, interpolated], description: Interpolated positions must be labelled as estimates in the UI. }
+        updatedAt: { type: string, format: date-time }
+    Evidence: { type: object, required: [runs, days], properties: { runs: { type: integer }, days: { type: integer } } }
+    Reliability:
+      oneOf:
+        - type: object
+          required: [status, windowDays, runsMeasured, runsTotal, coverage, late5Rate, late1Rate, cancelledRate, late5Interval, collectedDays]
+          properties:
+            status: { type: string, enum: [ok] }
+            windowDays: { type: integer }
+            runsMeasured: { type: integer }
+            runsTotal: { type: integer }
+            coverage: { type: number }
+            late5Rate: { type: number }
+            late1Rate: { type: number }
+            cancelledRate: { type: number }
+            late5Interval: { type: array, minItems: 2, maxItems: 2, items: { type: number } }
+            collectedDays: { type: integer }
+        - type: object
+          required: [status, windowDays, runsMeasured, collectedDays, needed]
+          properties:
+            status: { type: string, enum: [insufficient] }
+            windowDays: { type: integer }
+            runsMeasured: { type: integer }
+            collectedDays: { type: integer }
+            needed: { $ref: '#/components/schemas/Evidence' }
+      discriminator: { propertyName: status }
+    ConnectionRisk:
+      type: object
+      required: [tier1, tier2]
+      properties:
+        tier1:
+          type: object
+          required: [band, usedMinTransfer, explanation]
+          properties:
+            band: { type: string, enum: [comfortable, tight, unlikely, missed, unknown] }
+            gapSec: { type: integer }
+            marginSec: { type: integer }
+            usedMinTransfer: { type: boolean }
+            explanation: { type: object, required: [code, params], properties: { code: { type: string }, params: { type: object, additionalProperties: { oneOf: [{ type: number }, { type: string }] } } } }
+        tier2: { type: object, additionalProperties: true, description: 'status ok (probability, samples) | insufficient | unavailable (with reason)' }
+        minTransferSource: { type: [string, 'null'], enum: [feed, demo, null] }

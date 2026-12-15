@@ -100,3 +100,24 @@ See `docs/FEATURES.md`. Changes to this plan:
 - **Order of work changes:** the realtime poller and the observation store move to the **very start of the backend work**, so history accumulates while the app is built. It cannot be back-filled.
 - **Storage:** SQLite is not enough for observations; Postgres from the start (SQLite only for local dev).
 - **Risks added:** licence of stored derived history (CH/NL), coverage bias in reliability, formation sector data unverified, CloudKit needs your Apple setup, cross-border content needs native review.
+
+## 11. Decisions (from the owner, 2026-12-15)
+- Visual direction: **A "Tafel"** (departure board, split-flap motion, country-flavoured accents) with **B's printed line-diagram style on the train page**.
+- Commercial: free core + Pro (widgets, alerts, passport), no ads, no data sales. NS blocked until terms are read; OVapi/DE/FR not relied on until licences are confirmed; **Switzerland first**. NL and CH stay mocks/stubs until keys exist.
+- Stack: TypeScript + Fastify, **Postgres** for timetables/delay history/reliability, small always-on ingest worker, **APNs directly** for alerts and Live Activities, Firebase only for crash/analytics. Swift client types generated from OpenAPI. No Firestore.
+- Mac availability was left unanswered: assume **no Mac in the loop**: simple Swift, logic in the backend and a pure-Swift package.
+- Per-source licence checklist: `docs/LICENSING.md`. Privacy, App Store and listing drafts: `docs/PRIVACY_AND_APPSTORE.md`. Pricing: `docs/MONETIZATION.md`.
+
+## 12. How the follow-up requirements map to work
+| Requirement | Where | Status |
+|---|---|---|
+| Postgres, history from day one, retention, indexes | `backend/src/db`, `ingest/sampler.ts` | Built, tested |
+| Keys server-side only | env vars, `.env.example`, no key in repo | Built |
+| Stale feeds, duplicates, missing platform, cancellations, DST, past-midnight | `domain/*`, mock adapter | Built, tested (on mock) |
+| Retry, backoff, visible last-updated | server: `meta.feedAsOf/stale`; app: iOS milestone | Server half done |
+| Offline cache of boards and saved trips | iOS (SwiftData cache keyed by request, shows "last updated") | Not started |
+| Structured logging, feed-stale alerts | pino + `ingest/runner.ts` webhook | Built, tested; webhook target is yours |
+| Watch, widgets, StandBy, App Intents, Dynamic Island | iOS milestones 5-6 | Not started |
+| Onboarding, settings, localization EN/NL/DE/FR, accessibility | iOS milestones | Not started |
+| Unit tests for adapters/delay/reliability; CI | backend: 77 tests + `.github/workflows/ci.yml`; iOS snapshot tests later | Backend done |
+| APNs push + Live Activity updates | backend phase 2 module | Not started (needs your Apple key) |

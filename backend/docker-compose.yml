@@ -1,0 +1,19 @@
+# Local/dev stack. For production use a managed Postgres with backups; the ingest worker must be always-on (1 replica).
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: spoor, POSTGRES_PASSWORD: spoor, POSTGRES_DB: spoor }
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U spoor"], interval: 5s, retries: 10 }
+  api:
+    build: .
+    environment: { DATABASE_URL: "postgres://spoor:spoor@db:5432/spoor" }
+    ports: ["8080:8080"]
+    depends_on: { db: { condition: service_healthy } }
+  ingest:
+    build: .
+    command: ["node", "dist/ingest/main.js"]
+    environment: { DATABASE_URL: "postgres://spoor:spoor@db:5432/spoor", INGEST_INTERVAL_SEC: "30" }
+    depends_on: { db: { condition: service_healthy } }
+volumes: { pgdata: {} }
